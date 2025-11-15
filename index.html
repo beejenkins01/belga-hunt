@@ -1,1 +1,360 @@
-Game files inserted earlier; please replace with your full HTML from chat.
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Thanksgiving Griffon Hunt</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #000;
+    font-family: monospace;
+  }
+  canvas {
+    display: block;
+    margin: 0 auto;
+    background: #000;
+    image-rendering: pixelated;
+    border: 4px solid #000;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="game" width="800" height="450"></canvas>
+
+<script>
+// -----------------------------------------------------------------------------
+// NES / SNES Duck Hunt Color Palette
+// -----------------------------------------------------------------------------
+const PAL = {
+  sky: "#6FC2FF",
+  grassLight: "#59D14F",
+  grassDark: "#2C8F2C",
+  dirt: "#8C6239",
+  dogFur: "#7A5A3A",
+  dogFurLight: "#B89A80",
+  dogBeard: "#EAD9C9",
+  treeTrunk: "#764216",
+  treeLeaves: "#3DD63D",
+  bush: "#2A7F2A",
+  black: "#000",
+  white: "#FFF"
+};
+
+// -----------------------------------------------------------------------------
+// Canvas setup
+// -----------------------------------------------------------------------------
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+// -----------------------------------------------------------------------------
+// Audio system
+// -----------------------------------------------------------------------------
+const sfx = {
+  pop: new Audio("sounds/turkey_pop.wav"),
+  shoot: new Audio("sounds/shoot.wav"),
+  hit: new Audio("sounds/hit.wav"),
+  miss: new Audio("sounds/miss.wav")
+};
+for (let k in sfx) {
+  sfx[k].volume = 0.5;
+}
+
+// -----------------------------------------------------------------------------
+// Game State
+// -----------------------------------------------------------------------------
+let state = "splash"; // splash → title → countdown → aim → result
+let last = 0;
+let round = 1;
+let score = 0;
+let countdown = 3;
+let countdownTimer = 0;
+let message = "";
+let messageTimer = 0;
+
+let turkey = { x: 0, y: 0, visible: false };
+let timeLeft = 0;
+
+// Dog aiming system
+const dog = {
+  baseX: 160,
+  baseY: 330,
+  shoulderX: 40,
+  shoulderY: -20,
+  angle: 0
+};
+
+// -----------------------------------------------------------------------------
+// Input
+// -----------------------------------------------------------------------------
+canvas.addEventListener("mousemove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+  const sx = dog.baseX + dog.shoulderX;
+  const sy = dog.baseY + dog.shoulderY;
+
+  let angle = Math.atan2(my - sy, mx - sx);
+
+  // limiting angle for pointer pose
+  angle = Math.max(-1.2, Math.min(angle, 0.2));
+  dog.angle = angle;
+});
+
+canvas.addEventListener("click", () => {
+  if (state === "splash") {
+    state = "title";
+    return;
+  }
+  if (state === "title") {
+    startRound();
+    return;
+  }
+  if (state === "aim" && turkey.visible) {
+    shoot();
+  }
+});
+
+// -----------------------------------------------------------------------------
+// Round Logic
+// -----------------------------------------------------------------------------
+function startRound() {
+  countdown = 3;
+  countdownTimer = 0;
+  turkey.visible = false;
+  state = "countdown";
+}
+
+function spawnTurkey() {
+  turkey.x = Math.random() * 600 + 100;
+  turkey.y = Math.random() * 160 + 80;
+  turkey.visible = true;
+  sfx.pop.play();
+}
+
+function shoot() {
+  sfx.shoot.play();
+
+  const sx = dog.baseX + dog.shoulderX;
+  const sy = dog.baseY + dog.shoulderY;
+
+  const dx = turkey.x - sx;
+  const dy = turkey.y - sy;
+  const ta = Math.atan2(dy, dx);
+
+  const diff = Math.abs(ta - dog.angle);
+
+  if (diff < 0.3) {
+    score++;
+    message = "GOOD GIRL!";
+    sfx.hit.play();
+  } else {
+    message = "MISS!";
+    sfx.miss.play();
+  }
+
+  messageTimer = 1.4;
+  state = "result";
+
+  setTimeout(() => {
+    round++;
+    state = "title";
+  }, 1200);
+}
+
+// -----------------------------------------------------------------------------
+// Drawing helpers
+// -----------------------------------------------------------------------------
+function bg() {
+  ctx.fillStyle = PAL.sky;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Grass
+  ctx.fillStyle = PAL.grassLight;
+  ctx.fillRect(0, 310, 800, 40);
+
+  // Dirt
+  ctx.fillStyle = PAL.dirt;
+  ctx.fillRect(0, 350, 800, 150);
+}
+
+function drawDog() {
+  const x = dog.baseX;
+  const y = dog.baseY;
+
+  // Body
+  ctx.fillStyle = PAL.dogFur;
+  ctx.fillRect(x - 40, y - 40, 80, 40);
+
+  // Legs
+  ctx.fillRect(x - 35, y - 10, 15, 30);
+  ctx.fillRect(x + 20, y - 10, 15, 30);
+
+  // Head
+  ctx.fillStyle = PAL.dogFurLight;
+  ctx.fillRect(x - 70, y - 55, 35, 30);
+  ctx.fillRect(x - 80, y - 40, 15, 18);
+  ctx.fillStyle = PAL.dogBeard;
+  ctx.fillRect(x - 78, y - 35, 10, 10);
+
+  // Paw (rotating)
+  const sx = x + dog.shoulderX;
+  const sy = y + dog.shoulderY;
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(dog.angle);
+
+  ctx.fillStyle = PAL.dogFurLight;
+  ctx.fillRect(0, -5, 30, 10);
+  ctx.fillRect(30, -3, 15, 6);
+
+  ctx.fillStyle = PAL.dogBeard;
+  ctx.fillRect(45, -5, 14, 10);
+
+  ctx.restore();
+}
+
+function drawTurkey() {
+  if (!turkey.visible) return;
+  ctx.save();
+  ctx.translate(turkey.x, turkey.y);
+
+  ctx.fillStyle = "#8B4513";
+  ctx.beginPath();
+  ctx.arc(0, 10, 18, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#C97A34";
+  ctx.beginPath();
+  ctx.arc(0, -8, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function hud() {
+  // TOP ROUND BOX
+  ctx.fillStyle = PAL.black;
+  ctx.fillRect(330, 20, 140, 36);
+  ctx.strokeStyle = PAL.white;
+  ctx.strokeRect(330, 20, 140, 36);
+  ctx.fillStyle = PAL.white;
+  ctx.font = "18px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText("ROUND " + round, 400, 44);
+
+  // BOTTOM BAR
+  ctx.fillStyle = PAL.black;
+  ctx.fillRect(0, 390, 800, 60);
+
+  ctx.fillStyle = PAL.white;
+  ctx.textAlign = "left";
+  ctx.fillText("HIT: " + score.toString().padStart(3, "0"), 20, 425);
+}
+
+// -----------------------------------------------------------------------------
+// Screen States
+// -----------------------------------------------------------------------------
+function splash() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, 800, 450);
+
+  ctx.fillStyle = PAL.white;
+  ctx.textAlign = "center";
+  ctx.font = "32px monospace";
+  ctx.fillText("THANKSGIVING DINNER", 400, 150);
+
+  ctx.font = "28px monospace";
+  ctx.fillText("AT 4:30 PM!", 400, 200);
+
+  ctx.font = "20px monospace";
+  ctx.fillText("CLICK TO BEGIN THE GAME", 400, 300);
+}
+
+function title() {
+  bg();
+  drawDog();
+
+  ctx.fillStyle = "#000A";
+  ctx.fillRect(0, 0, 800, 450);
+
+  ctx.fillStyle = PAL.white;
+  ctx.textAlign = "center";
+  ctx.font = "30px monospace";
+  ctx.fillText("THANKSGIVING GRIFFON HUNT", 400, 160);
+
+  ctx.font = "20px monospace";
+  ctx.fillText("CLICK TO START ROUND " + round, 400, 260);
+}
+
+function gameplay(dt) {
+  bg();
+  drawDog();
+  drawTurkey();
+  hud();
+
+  if (state === "countdown") {
+    countdownTimer += dt;
+    if (countdownTimer >= 1) {
+      countdownTimer = 0;
+      countdown--;
+      if (countdown === 0) {
+        spawnTurkey();
+        timeLeft = 5;
+        state = "aim";
+      }
+    }
+
+    ctx.fillStyle = PAL.white;
+    ctx.textAlign = "center";
+    ctx.font = "40px monospace";
+    ctx.fillText(countdown, 400, 240);
+  }
+
+  if (state === "aim") {
+    timeLeft -= dt;
+    if (timeLeft <= 0) {
+      sfx.miss.play();
+      message = "TIME OUT!";
+      messageTimer = 1.5;
+      state = "result";
+      setTimeout(() => {
+        round++;
+        state = "title";
+      }, 1200);
+    }
+  }
+
+  if (messageTimer > 0) {
+    messageTimer -= dt;
+    ctx.fillStyle = "#000A";
+    ctx.fillRect(0, 0, 800, 450);
+    ctx.fillStyle = PAL.white;
+    ctx.font = "50px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(message, 400, 250);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Main loop
+// -----------------------------------------------------------------------------
+function loop(t) {
+  const dt = (t - last) / 1000;
+  last = t;
+
+  if (state === "splash") splash();
+  else if (state === "title") title();
+  else gameplay(dt);
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
